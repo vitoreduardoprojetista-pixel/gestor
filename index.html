@@ -2272,7 +2272,42 @@ function propTipoDoc(lines) {
   const t = lines.slice(0, 15).map(l => l.cells.map(c => c.s).join(' ')).join(' ');
   if (/Orçamento:/i.test(t)) return 'proposta';
   if (/Itens da Obra:/i.test(t)) return 'pesos';
+  // modelo "PROPOSTA COMERCIAL" do SmartCEM: títulos Tipo: | Qtd: | L: | H: | Linha: acima dos valores
+  if (lines.some(l => ['Tipo:', 'Qtd:', 'Linha:'].every(r => l.cells.some(c => propLimpa(c.s) === r)))) return 'proposta2';
   return null;
+}
+/* proposta modelo "PROPOSTA COMERCIAL" (SmartCEM): cada item = descrição, Acabamento, Vidros,
+   Localização, Área, linha de títulos (Tipo/Qtd/L/H/Linha) e a linha de valores logo abaixo */
+function lerPropostaComercial(lines) {
+  const r = {contrato: null, cliente: null, endereco: null, cidade: null, itens: []};
+  let desc = '', cor = null, local = null, hdr = null, obra = null;
+  for (const l of lines) {
+    if (propEhRodape(l)) continue;
+    const txt = propLimpa(l.cells.map(c => c.s).join(' '));
+    const x0 = l.cells[0].x;
+    if (!r.contrato && l.cells.length === 1 && /^[A-Z]{0,3}\d+(\.\d+)?$/i.test(txt)) { r.contrato = txt; continue; }
+    if (/^PROPOSTA COMERCIAL$/i.test(txt) || (r.contrato && txt === r.contrato)) continue;  // título da capa / nº repetido no topo da página
+    if (!r.cliente) { const v = propValor(l, 'Cliente:'); if (v) { r.cliente = v; continue; } }
+    if (!obra) { const v = propValor(l, 'Obra:'); if (v) { obra = v; continue; } }
+    if (!r.endereco) { const v = propValor(l, 'End. Obra:'); if (v) { r.endereco = v; continue; } }
+    if (!r.cidade) { const v = propValor(l, 'Cidade:'); if (v) { r.cidade = v; continue; } }
+    if (/^(Total Área Esquadrias|Observações:|Condições de Pagamento)/i.test(txt)) { if (r.itens.length) break; else continue; }
+    if (hdr) {
+      // linha de valores: pega a célula mais próxima de cada título
+      const col = nome => { const h = hdr.find(c => propLimpa(c.s) === nome); if (!h) return null; let best = null; for (const c of l.cells) if (!best || Math.abs(c.x - h.x) < Math.abs(best.x - h.x)) best = c; return best && Math.abs(best.x - h.x) < 30 ? propLimpa(best.s) : null; };
+      const codigo = col('Tipo:') || propLimpa(l.cells[0].s);
+      r.itens.push({item: codigo, codigo, qtde: propNum(col('Qtd:')), local, largura: col('L:'), altura: col('H:'), linha: col('Linha:'), cor, desc: propLimpa(desc)});
+      hdr = null; desc = ''; cor = null; local = null; continue;
+    }
+    if (l.cells.some(c => propLimpa(c.s) === 'Tipo:') && l.cells.some(c => propLimpa(c.s) === 'Qtd:')) { hdr = l.cells; continue; }
+    if (x0 < 100) continue;  // cabeçalho da página (Obra:, Cliente:, Vendedor:, etc.)
+    const vAc = propValor(l, 'Acabamento:'); if (vAc !== null) { cor = vAc; continue; }
+    const vLoc = propValor(l, 'Localização:'); if (vLoc !== null) { local = vLoc; continue; }
+    if (/^(Vidros:|Área Esquadria:|Emitido por|Prazo de Execução)/i.test(txt)) continue;
+    desc = propLimpa(desc + ' ' + txt);
+  }
+  if (!r.endereco && obra) r.endereco = obra;
+  return r;
 }
 function lerProposta(lines) {
   const r = {contrato: null, cliente: null, endereco: null, cidade: null, itens: []};
@@ -2389,7 +2424,7 @@ async function modalObraPDF() {
       let prop = null, pesos = null; const ignorados = [];
       for (const f of files) {
         const L = await linhasPDF(await f.arrayBuffer()); const t = propTipoDoc(L);
-        if (t === 'proposta') prop = lerProposta(L); else if (t === 'pesos') pesos = lerPesos(L); else ignorados.push(f.name);
+        if (t === 'proposta') prop = lerProposta(L); else if (t === 'proposta2') prop = lerPropostaComercial(L); else if (t === 'pesos') pesos = lerPesos(L); else ignorados.push(f.name);
       }
       const o = montarObraDePDFs(prop, pesos);
       if (!o || !o.subs.length) { $('#pdf-prev').innerHTML = `<div class="note warn">Não consegui ler itens nesse(s) arquivo(s). ${ignorados.length ? 'Não reconhecido: ' + esc(ignorados.join(', ')) : ''}</div>`; return; }
