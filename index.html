@@ -434,6 +434,7 @@ function definirEmpresa(e) {
   EMPRESA = e?.nome || MARCA.nome;
   LOGO = e ? (e.logo || logoTexto(e.nome)) : MARCA.logo;
   document.title = `${MARCA.produto} — ${EMPRESA}`;
+  if (window.__colsOk) aplicarColunas(e?.config);
 }
 definirEmpresa(null);
 const DEMO = !CONFIG.SUPABASE_URL || !CONFIG.SUPABASE_KEY;
@@ -543,6 +544,31 @@ const COLNOME = {grupo:'Grupo', obra:'Obra', _geral:'Geral'};
 COLS_O.forEach(c => COLNOME[c.k] = c.t); COLS_S.forEach(c => { if (!COLNOME[c.k] || c.k === 'obs') COLNOME[c.k] = c.t; });
 COLNOME.nome = 'Nome da obra';
 const LABEL_COLS = [...COLS_O, ...COLS_S].filter(c => c.type === 'label' || c.type === 'tags').map(c => c.k).filter((v, i, a) => a.indexOf(v) === i);
+
+/* ---- colunas por empresa (empresas.config.colunas = {o: [{k, t, oculta}], s: [...]}) ----
+   Renomear, esconder e reordenar. Contrato/Cliente (obras) e Código (subelementos) ficam
+   fixos no início porque o quadro os prende à esquerda. */
+const COLS_BASE = {o: [...COLS_O], s: [...COLS_S]};
+[...COLS_O, ...COLS_S].forEach(c => c.t0 = c.t);
+const COLS_FIXAS = {o: ['contrato', 'cliente'], s: ['codigo']};
+function aplicarColunas(config) {
+  const cfg = (config && config.colunas) || {};
+  for (const alvo of ['o', 's']) {
+    const base = COLS_BASE[alvo], arr = alvo === 'o' ? COLS_O : COLS_S, fixas = COLS_FIXAS[alvo];
+    const conf = Array.isArray(cfg[alvo]) ? cfg[alvo] : [];
+    const porK = new Map(conf.map(x => [x.k, x]));
+    base.forEach(c => { const t = propLimpaCol(porK.get(c.k)?.t); c.t = t || c.t0; });
+    const ordem = [...fixas.map(k => base.find(c => c.k === k)),
+      ...conf.map(x => base.find(c => c.k === x.k)).filter(c => c && !fixas.includes(c.k)),
+      ...base.filter(c => !fixas.includes(c.k) && !porK.has(c.k))];
+    arr.splice(0, arr.length, ...ordem.filter((c, i, a) => c && a.indexOf(c) === i && (fixas.includes(c.k) || !porK.get(c.k)?.oculta)));
+  }
+  COLS_BASE.o.forEach(c => COLNOME[c.k] = c.t); COLS_BASE.s.forEach(c => { if (!COLS_BASE.o.some(o => o.k === c.k) || c.k === 'obs') COLNOME[c.k] = c.t; });
+  COLNOME.nome = 'Nome da obra';
+}
+function propLimpaCol(s) { return String(s || '').replace(/\s+/g, ' ').trim().slice(0, 40); }
+window.__colsOk = true;
+aplicarColunas(EMP?.config);
 const PAPEIS = {pcp:'PCP', almox:'Almoxarifado', supervisao:'Fábrica – Supervisão', fabrica:'Fábrica', adm:'ADM (só visualização)', pendente:'Aguardando liberação'};
 const CORES = ['#00c875','#9cd326','#037f4c','#579bfc','#0086c0','#66ccff','#a25ddc','#784bd1','#ff5ac4','#fdab3d','#ffcb00','#e2445c','#bb3354','#7f5347','#175a63','#c4c4c4'];
 function corAuto(v, i) {
@@ -828,7 +854,7 @@ function valorOrdem(o, c) {
 function ordenar(lista, gid) {
   const gs = gid && S.gsort[gid];
   if (gs) {
-    const c = COLS_O.find(x => x.k === gs.k); const d = gs.dir;
+    const c = COLS_BASE.o.find(x => x.k === gs.k); const d = gs.dir;
     return lista.sort((a, b) => {
       const x = valorOrdem(a, c), y = valorOrdem(b, c);
       if (x === null && y === null) return a.posicao - b.posicao;
@@ -978,7 +1004,7 @@ function subTabela(o, subs) {
    EDIÇÃO
    ===================================================================== */
 const getRow = (alvo, id) => (alvo === 'o' ? S.obras : S.subs).get(id);
-const colDef = (alvo, k) => (alvo === 'o' ? COLS_O : COLS_S).find(c => c.k === k);
+const colDef = (alvo, k) => COLS_BASE[alvo === 'o' ? 'o' : 's'].find(c => c.k === k);
 async function salvar(alvo, id, patch) {
   const tab = alvo === 'o' ? 'obras' : 'subelementos', m = tabMap(tab), row = m.get(id); if (!row) return;
   if (alvo === 'o' && ('contrato' in patch || 'cliente' in patch)) patch = {...patch, nome: juntarNome('contrato' in patch ? patch.contrato : row.contrato, 'cliente' in patch ? patch.cliente : row.cliente)};
@@ -2969,12 +2995,13 @@ function telaQuadro() {
     let h = '';
     if (S.me.super && !DEMO) h += `<button class="mi" data-m="emps">🏢 Empresas (EsquadSolution)</button><div class="sep"></div>`;
     if (adm && !DEMO) h += `<button class="mi" data-m="emp">🏭 Dados da empresa e código da equipe</button>`;
+    if (adm) h += `<button class="mi" data-m="cols">🧩 Colunas da empresa</button>`;
     if (adm) h += `<button class="mi" data-m="usr">👥 Usuários e acessos</button><button class="mi" data-m="rot">🏷 Rótulos (listas suspensas)</button><button class="mi" data-m="grp">🗂 Grupos</button><button class="mi" data-m="imp">⬆ Importar do Monday</button><div class="sep"></div>`;
     h += `<button class="mi" data-m="hist">🕘 Histórico geral</button><button class="mi" data-m="rel">⟳ Recarregar dados</button>${DEMO ? '' : '<div class="sep"></div><button class="mi dng" data-m="sair">Sair</button>'}`;
     const p = abrirPop(e.currentTarget, h);
     p.onclick = async ev => {
       const b = ev.target.closest('[data-m]'); if (!b) return; fecharPop();
-      ({emps: modalEmpresas, emp: modalMinhaEmpresa, usr: modalUsuarios, rot: () => modalRotulos(), grp: modalGrupos, imp: modalImportar, hist: historicoGeral,
+      ({emps: modalEmpresas, emp: modalMinhaEmpresa, cols: modalColunas, usr: modalUsuarios, rot: () => modalRotulos(), grp: modalGrupos, imp: modalImportar, hist: historicoGeral,
         rel: async () => { await carregarTudo(); if (S.calObs) { try { S.calObs = await API.all('cal_obs', 'data'); } catch (e) {} } render(); toast('Atualizado'); },
         sair: async () => { await sb.auth.signOut(); location.reload(); }})[b.dataset.m]();
     };
@@ -3033,6 +3060,59 @@ async function modalMinhaEmpresa() {
   $('#me-novo').onclick = () => confirmar('Gerar um novo código da equipe? O código atual deixa de funcionar para novos cadastros.', async () => {
     try { await sb.rpc('novo_codigo', {p_empresa: S.me.empresa_id, p_tipo: 'equipe'}); toast('Novo código gerado'); setTimeout(modalMinhaEmpresa, 50); } catch (er) { toast('Erro: ' + errMsg(er), true); }
   });
+}
+
+/* ---- colunas da empresa: renomear, esconder, reordenar ---- */
+function modalColunas() {
+  const atual = (EMP?.config && EMP.config.colunas) || {};
+  // estado editável: lista completa em ordem atual (visíveis na ordem do quadro + escondidas no fim)
+  const montar = alvo => {
+    const conf = Array.isArray(atual[alvo]) ? atual[alvo] : [];
+    const porK = new Map(conf.map(x => [x.k, x]));
+    const vis = (alvo === 'o' ? COLS_O : COLS_S).map(c => c.k);
+    const base = COLS_BASE[alvo];
+    const ord = [...vis, ...conf.map(x => x.k).filter(k => !vis.includes(k)), ...base.map(c => c.k).filter(k => !vis.includes(k))];
+    return ord.filter((k, i, a) => a.indexOf(k) === i && base.some(c => c.k === k)).map(k => {
+      const c = base.find(x => x.k === k);
+      return {k, t0: c.t0, t: porK.get(k)?.t || '', oculta: !vis.includes(k), fixa: COLS_FIXAS[alvo].includes(k)};
+    });
+  };
+  const ST = {o: montar('o'), s: montar('s')};
+  let aba = 'o';
+  const desenhar = () => {
+    const L = ST[aba];
+    $('#cc-body').innerHTML = `<table class="lst"><thead><tr><th style="width:62px">Mostrar</th><th>Nome no quadro</th><th style="width:170px">Original</th><th style="width:78px"></th></tr></thead><tbody>` +
+      L.map((x, i) => `<tr data-i="${i}" style="${x.oculta ? 'opacity:.55' : ''}">
+        <td style="text-align:center">${x.fixa ? '🔒' : `<input type="checkbox" data-vis ${x.oculta ? '' : 'checked'}>`}</td>
+        <td><input type="text" data-tit value="${esc(x.t)}" placeholder="${esc(x.t0)}" maxlength="40"></td>
+        <td style="font-size:12px;color:var(--mut)">${esc(x.t0)}</td>
+        <td style="white-space:nowrap">${x.fixa ? '' : `<button class="mini" data-up ${i > COLS_FIXAS[aba].length ? '' : 'disabled'}>↑</button> <button class="mini" data-dn ${i < L.length - 1 ? '' : 'disabled'}>↓</button>`}</td></tr>`).join('') + '</tbody></table>';
+    $$('[data-cc-aba]').forEach(b => b.classList.toggle('pri', b.dataset.ccAba === aba));
+  };
+  modal('Colunas da empresa', `
+    <div class="note">Escolha quais colunas aparecem, com que nome e em que ordem — vale para o quadro, a impressão e as planilhas de <b>todos os usuários da ${esc(EMPRESA)}</b>. Esconder uma coluna não apaga dados. 🔒 = coluna fixa (pode só renomear).</div>
+    <div style="display:flex;gap:6px;margin:8px 0"><button class="btn" data-cc-aba="o">Obras</button><button class="btn" data-cc-aba="s">Subelementos</button><span style="flex:1"></span><button class="btn" id="cc-reset">Restaurar padrão</button></div>
+    <div id="cc-body"></div>`,
+    async () => {
+      const ser = alvo => ST[alvo].map(x => { const o = {k: x.k}; const t = propLimpaCol(x.t); if (t && t !== x.t0) o.t = t; if (x.oculta && !x.fixa) o.oculta = true; return o; });
+      const config = {...(EMP?.config || {}), colunas: {o: ser('o'), s: ser('s')}};
+      if (DEMO) { definirEmpresa({...EMP, config}); telaQuadro(); toast('Colunas aplicadas (demonstração)'); return true; }
+      const {data, error} = await sb.from('empresas').update({config}).eq('id', S.me.empresa_id).select('id,nome,logo,ativo,config').maybeSingle();
+      if (error || !data) { toast('Erro: ' + errMsg(error || 'sem permissão'), true); return false; }
+      definirEmpresa(data); telaQuadro(); toast('Colunas salvas para toda a empresa'); return true;
+    }, 'Salvar', true);
+  $$('[data-cc-aba]').forEach(b => b.onclick = () => { aba = b.dataset.ccAba; desenhar(); });
+  const padrao = alvo => COLS_BASE[alvo].map(c => ({k: c.k, t0: c.t0, t: '', oculta: false, fixa: COLS_FIXAS[alvo].includes(c.k)}));
+  $('#cc-reset').onclick = () => { ST.o = padrao('o'); ST.s = padrao('s'); desenhar(); toast('Padrão restaurado — clique em Salvar para aplicar'); };
+  const corpo = $('#cc-body');
+  corpo.addEventListener('input', e => { const tr = e.target.closest('tr[data-i]'); if (tr && e.target.matches('[data-tit]')) ST[aba][+tr.dataset.i].t = e.target.value; });
+  corpo.addEventListener('change', e => { const tr = e.target.closest('tr[data-i]'); if (tr && e.target.matches('[data-vis]')) { ST[aba][+tr.dataset.i].oculta = !e.target.checked; tr.style.opacity = e.target.checked ? '' : '.55'; } });
+  corpo.addEventListener('click', e => {
+    const tr = e.target.closest('tr[data-i]'); if (!tr) return; const i = +tr.dataset.i, L = ST[aba];
+    const j = e.target.matches('[data-up]') ? i - 1 : e.target.matches('[data-dn]') ? i + 1 : null; if (j === null || L[j]?.fixa) return;
+    [L[i], L[j]] = [L[j], L[i]]; desenhar();
+  });
+  desenhar();
 }
 
 async function modalEmpresas() {
