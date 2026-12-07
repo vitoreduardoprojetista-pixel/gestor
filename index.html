@@ -887,7 +887,7 @@ function grupoHTML(g, lista) {
   const stkL = c => c.k === 'contrato' ? 34 : c.k === 'cliente' ? 34 + COLS_O[0].w : null;
   h += COLS_O.map(c => `<th class="${stkL(c) !== null ? 'stk' : ''}${c.k === 'cliente' ? ' stk2' : ''}" data-sortk="${c.k}" data-sg="${g.id}" style="${stkL(c) !== null ? `left:${stkL(c)}px;text-align:left` : ''}" title="Clique para ordenar por ${esc(c.t)}">${esc(c.t)}${gs && gs.k === c.k ? `<span class="sa">${gs.dir > 0 ? '▲' : '▼'}</span>` : ''}<span class="rz" data-rz="o|${c.k}"></span></th>`).join('') + '</tr></thead><tbody>';
   for (const o of ord) h += obraHTML(o, mapa.get(o.id), g);
-  h += `</tbody><tfoot><tr><td class="chk stk"></td><td class="stk add" colspan="2" style="left:34px">${podeEstrutura() ? `<input data-addobra="${g.id}" placeholder="+ Adicionar obra (ex.: V700 - NOME DO CLIENTE)">` : ''}</td>`;
+  h += `</tbody><tfoot><tr><td class="chk stk"></td><td class="stk add" colspan="2" style="left:34px">${podeEstrutura() ? `<input data-addobra="${g.id}" placeholder="+ Adicionar obra: digite V700 - NOME DO CLIENTE e tecle Enter">` : ''}</td>`;
   h += COLS_O.slice(2).map(c => c.k === 'kg_totais' ? `<td class="sum">${fmtNum(kg)}</td>` : '<td></td>').join('') + '</tr></tfoot></table></div></section>';
   return h;
 }
@@ -3245,10 +3245,16 @@ document.addEventListener('change', e => {
   if (t.matches('[data-selg]')) { const g = t.dataset.selg; for (const tr of $$(`section[data-g="${g}"] tr.ro`)) { const k = 'o:' + tr.dataset.o; t.checked ? S.sel.add(k) : S.sel.delete(k); } return render(); }
   if (t.matches('[data-selsub]')) { const tb = t.closest('table'); for (const tr of $$('tr[data-s]', tb)) { const k = 's:' + tr.dataset.s; t.checked ? S.sel.add(k) : S.sel.delete(k); } return render(); }
 });
+// ao sair do campo "+ Adicionar..." com texto digitado, cria a obra/subelemento (além do Enter)
+document.addEventListener('focusout', e => {
+  const t = e.target; if (!t.matches || !t.value || !t.value.trim()) return;
+  if (t.matches('[data-addobra]')) { const v = t.value.trim(); t.value = ''; novaObra(t.dataset.addobra, v); }
+  else if (t.matches('[data-addsub]')) { const v = t.value.trim(); t.value = ''; novoSub(t.dataset.addsub, v); }
+});
 document.addEventListener('keydown', e => {
   const t = e.target;
-  if (e.key === 'Enter' && t.matches('[data-addobra]') && t.value.trim()) { novaObra(t.dataset.addobra, t.value.trim()); t.value = ''; }
-  if (e.key === 'Enter' && t.matches('[data-addsub]') && t.value.trim()) { novoSub(t.dataset.addsub, t.value.trim()); t.value = ''; }
+  if (e.key === 'Enter' && t.matches('[data-addobra]') && t.value.trim()) { const v = t.value.trim(); t.value = ''; novaObra(t.dataset.addobra, v); }
+  if (e.key === 'Enter' && t.matches('[data-addsub]') && t.value.trim()) { const v = t.value.trim(); t.value = ''; novoSub(t.dataset.addsub, v); }
   if (e.key === 'Escape') { const tinhaPop = !$('#pop').classList.contains('hidden'); fecharPop(); if (tinhaPop) return; if (!$('#modal').classList.contains('hidden')) fecharModal(); else if (!$('#drawer').classList.contains('hidden')) fecharDrawer(); else marcarCursor(null); return; }
   /* navegação dentro da lista de rótulos */
   if (!$('#pop').classList.contains('hidden')) {
