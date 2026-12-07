@@ -2993,15 +2993,15 @@ function telaQuadro() {
   $('#bgrp').onclick = () => { const todos = S.grupos.every(g => S.recolhido.has(g.id)); S.grupos.forEach(g => todos ? S.recolhido.delete(g.id) : S.recolhido.add(g.id)); render(); };
   $('#menu').onclick = e => {
     let h = '';
-    if (S.me.super && !DEMO) h += `<button class="mi" data-m="emps">🏢 Empresas (EsquadSolution)</button><div class="sep"></div>`;
+    if (S.me.super && !DEMO) h += `<button class="mi" data-m="emps">🏢 Empresas (EsquadSolution)</button><button class="mi" data-m="senhas">🔑 Usuários e senhas (todas as empresas)</button><div class="sep"></div>`;
     if (adm && !DEMO) h += `<button class="mi" data-m="emp">🏭 Dados da empresa e código da equipe</button>`;
     if (adm) h += `<button class="mi" data-m="cols">🧩 Colunas da empresa</button>`;
     if (adm) h += `<button class="mi" data-m="usr">👥 Usuários e acessos</button><button class="mi" data-m="rot">🏷 Rótulos (listas suspensas)</button><button class="mi" data-m="grp">🗂 Grupos</button><button class="mi" data-m="imp">⬆ Importar do Monday</button><div class="sep"></div>`;
-    h += `<button class="mi" data-m="hist">🕘 Histórico geral</button><button class="mi" data-m="rel">⟳ Recarregar dados</button>${DEMO ? '' : '<div class="sep"></div><button class="mi dng" data-m="sair">Sair</button>'}`;
+    h += `<button class="mi" data-m="hist">🕘 Histórico geral</button><button class="mi" data-m="rel">⟳ Recarregar dados</button>${DEMO ? '' : '<div class="sep"></div><button class="mi" data-m="minhasenha">🔒 Alterar minha senha</button><button class="mi dng" data-m="sair">Sair</button>'}`;
     const p = abrirPop(e.currentTarget, h);
     p.onclick = async ev => {
       const b = ev.target.closest('[data-m]'); if (!b) return; fecharPop();
-      ({emps: modalEmpresas, emp: modalMinhaEmpresa, cols: modalColunas, usr: modalUsuarios, rot: () => modalRotulos(), grp: modalGrupos, imp: modalImportar, hist: historicoGeral,
+      ({emps: modalEmpresas, senhas: modalSenhas, minhasenha: modalMinhaSenha, emp: modalMinhaEmpresa, cols: modalColunas, usr: modalUsuarios, rot: () => modalRotulos(), grp: modalGrupos, imp: modalImportar, hist: historicoGeral,
         rel: async () => { await carregarTudo(); if (S.calObs) { try { S.calObs = await API.all('cal_obs', 'data'); } catch (e) {} } render(); toast('Atualizado'); },
         sair: async () => { await sb.auth.signOut(); location.reload(); }})[b.dataset.m]();
     };
@@ -3060,6 +3060,69 @@ async function modalMinhaEmpresa() {
   $('#me-novo').onclick = () => confirmar('Gerar um novo código da equipe? O código atual deixa de funcionar para novos cadastros.', async () => {
     try { await sb.rpc('novo_codigo', {p_empresa: S.me.empresa_id, p_tipo: 'equipe'}); toast('Novo código gerado'); setTimeout(modalMinhaEmpresa, 50); } catch (er) { toast('Erro: ' + errMsg(er), true); }
   });
+}
+
+/* ---- senhas ---- */
+function senhaProvisoria() {
+  const a = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+  const r = crypto.getRandomValues(new Uint32Array(8));
+  return [...r].map(n => a[n % a.length]).join('');
+}
+// SUPER: todos os usuários de todas as empresas + redefinir senha
+async function modalSenhas() {
+  const {data: lista, error} = await sb.rpc('listar_usuarios');
+  if (error) return toast('Erro: ' + errMsg(error), true);
+  let filtro = '';
+  const desenhar = () => {
+    const f = norm(filtro);
+    const vis = lista.filter(u => !f || norm([u.nome, u.email, u.empresa].join(' ')).includes(f));
+    $('#sn-body').innerHTML = `<table class="lst"><thead><tr><th>Nome</th><th>E-mail</th><th>Empresa</th><th style="width:120px">Perfil</th><th style="width:105px">Último acesso</th><th style="width:130px"></th></tr></thead><tbody>` +
+      vis.map(u => `<tr data-uid="${u.id}" style="${u.ativo ? '' : 'opacity:.55'}">
+        <td>${esc(u.nome || '')}${u.super ? ' <small style="color:var(--mut)">(super)</small>' : u.admin ? ' <small style="color:var(--mut)">(admin)</small>' : ''}</td>
+        <td style="font-size:12px">${esc(u.email || '')}</td>
+        <td style="font-size:12px">${esc(u.empresa || '— sem empresa —')}</td>
+        <td style="font-size:12px">${esc(PAPEIS[u.papel] || u.papel)}${u.ativo ? '' : ' · inativo'}</td>
+        <td style="font-size:12px">${u.ultimo_acesso ? fmtDT(u.ultimo_acesso) : '<span style="color:var(--mut)">nunca</span>'}</td>
+        <td><button class="mini" data-redef>🔑 Redefinir senha</button></td></tr>`).join('') +
+      (vis.length ? '' : '<tr><td colspan="6" style="color:var(--mut)">Nenhum usuário encontrado.</td></tr>') + '</tbody></table>';
+  };
+  modal('Usuários e senhas — todas as empresas', `
+    <div class="note">As senhas ficam <b>criptografadas</b> — ninguém consegue vê-las, nem a EsquadSolution. Quando alguém esquecer, clique em <b>Redefinir senha</b>, envie a senha provisória para a pessoa e peça para ela trocar em <b>☰ Menu → Alterar minha senha</b>.</div>
+    <div class="fld" style="margin:8px 0"><input id="sn-q" placeholder="🔎 Buscar por nome, e-mail ou empresa"></div>
+    <div id="sn-body"></div>`, null, '', true);
+  $('#sn-q').oninput = e => { filtro = e.target.value; desenhar(); };
+  $('#sn-body').addEventListener('click', e => {
+    if (!e.target.closest('[data-redef]')) return;
+    const u = lista.find(x => x.id === e.target.closest('tr').dataset.uid); if (!u) return;
+    const sug = senhaProvisoria();
+    modal('Redefinir senha', `<p style="margin-top:0">Nova senha para <b>${esc(u.nome || u.email)}</b> (${esc(u.email)})${u.empresa ? ' — ' + esc(u.empresa) : ''}:</p>
+      <div class="fld"><label>Nova senha (mínimo 6 caracteres)</label><input id="rs-senha" value="${sug}" autocomplete="off" style="font-family:monospace;font-size:15px;letter-spacing:1px"></div>
+      <div class="note warn" style="font-size:12px">A senha atual deixa de funcionar na hora. Quem estiver logado com ela continua logado até sair.</div>`,
+      async () => {
+        const senha = $('#rs-senha').value.trim();
+        if (senha.length < 6) { toast('A senha precisa ter pelo menos 6 caracteres', true); return false; }
+        const {error} = await sb.rpc('redefinir_senha', {p_usuario: u.id, p_senha: senha});
+        if (error) { toast('Erro: ' + errMsg(error), true); return false; }
+        const msg = `Olá${u.nome ? ', ' + u.nome.split(' ')[0] : ''}! Sua senha do ${MARCA.produto} foi redefinida.\nSite: ${location.origin}${location.pathname}\nE-mail: ${u.email}\nSenha provisória: ${senha}\nDepois de entrar, troque em ☰ Menu → Alterar minha senha.`;
+        setTimeout(() => modal('Senha redefinida', `<p style="margin-top:0">Envie para <b>${esc(u.nome || u.email)}</b>:</p><textarea style="width:100%;height:130px" readonly>${esc(msg)}</textarea>`, async () => { copiar(msg); return true; }, 'Copiar mensagem'), 30);
+        return true;
+      }, 'Redefinir');
+  });
+  desenhar();
+}
+// TODOS: trocar a própria senha
+function modalMinhaSenha() {
+  modal('Alterar minha senha', `
+    <div class="fld"><label>Nova senha (mínimo 6 caracteres)</label><input type="password" id="ms-1" autocomplete="new-password"></div>
+    <div class="fld"><label>Repita a nova senha</label><input type="password" id="ms-2" autocomplete="new-password"></div>`,
+    async () => {
+      const a = $('#ms-1').value, b = $('#ms-2').value;
+      if (a.length < 6) { toast('A senha precisa ter pelo menos 6 caracteres', true); return false; }
+      if (a !== b) { toast('As duas senhas não são iguais', true); return false; }
+      const {error} = await sb.auth.updateUser({password: a});
+      if (error) { toast('Erro: ' + errMsg(error), true); return false; }
+      toast('Senha alterada'); return true;
+    }, 'Salvar senha');
 }
 
 /* ---- colunas da empresa: renomear, esconder, reordenar ---- */
@@ -3178,9 +3241,11 @@ async function modalEmpresas() {
 function telaSuper() {
   $('#app').innerHTML = `<div class="top"><span class="logo"><img src="${MARCA.logo}" alt="${esc(MARCA.nome)}"></span><h1>${MARCA.produto}</h1><span class="sp"></span>
     <div class="who"><b>${esc(S.me.nome || S.me.email)}</b>EsquadSolution · Super</div><button class="ibtn" id="sp-sair">Sair</button></div>
-    <div class="loading" style="flex-direction:column;gap:12px">Escolha uma empresa para entrar ou crie uma nova.<button class="btn pri" id="sp-abrir">🏢 Abrir painel de empresas</button></div>`;
+    <div class="loading" style="flex-direction:column;gap:12px">Escolha uma empresa para entrar ou crie uma nova.<button class="btn pri" id="sp-abrir">🏢 Abrir painel de empresas</button><button class="btn" id="sp-senhas">🔑 Usuários e senhas</button><button class="lk" id="sp-minha">Alterar minha senha</button></div>`;
   $('#sp-sair').onclick = async () => { await sb.auth.signOut(); location.reload(); };
   $('#sp-abrir').onclick = modalEmpresas;
+  $('#sp-senhas').onclick = modalSenhas;
+  $('#sp-minha').onclick = modalMinhaSenha;
   modalEmpresas();
 }
 
